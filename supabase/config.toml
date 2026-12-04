@@ -441,3 +441,9 @@ verify_jwt = false
 
 [functions.admin-reset-fuel-customer-password]
 verify_jwt = false
+
+[functions.admin-manage-omc-user]
+enabled = true
+verify_jwt = false
+import_map = "./functions/admin-manage-omc-user/deno.json"
+entrypoint = "./functions/admin-manage-omc-user/index.ts"

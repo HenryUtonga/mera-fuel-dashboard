@@ -1,4 +1,4 @@
-﻿import 'screens/container_fuel_monitoring_page.dart';
+import 'screens/container_fuel_monitoring_page.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/overview_page.dart';
@@ -74,17 +74,9 @@ class _MeraFuelDashboardAppState extends State<MeraFuelDashboardApp> {
         return;
       }
 
-      final active = profile['active'] == true;
-      final role = profile['role']?.toString().trim().toUpperCase() ?? '';
-      final dashboardAccess = profile['dashboard_access'] == true;
+      final allowed = await _supabase.rpc('can_access_dashboard');
 
-      final allowed =
-          active &&
-          (role == 'ADMIN' ||
-              ((role == 'MERA' || role == 'OTHER' || role == 'OMC') &&
-                  dashboardAccess));
-
-      if (!allowed) {
+      if (allowed != true) {
         await _supabase.auth.signOut();
         return;
       }
@@ -131,7 +123,6 @@ class _MeraFuelDashboardAppState extends State<MeraFuelDashboardApp> {
       debugShowCheckedModeBanner: false,
       theme: MeraTheme.light,
 
-
       initialRoute: (() {
         final path = Uri.base.path;
         final fragment = Uri.base.fragment;
@@ -168,8 +159,7 @@ class _MeraFuelDashboardAppState extends State<MeraFuelDashboardApp> {
       },
 
       routes: {
-         '/station-confirmation': (context) =>
-    const StationConfirmationPage(),
+        '/station-confirmation': (context) => const StationConfirmationPage(),
         '/container-fuels': (context) => CustomerWelcomePage(
           onRegisteredCustomer: () {
             Navigator.pushNamed(context, '/container-fuels/login');
@@ -191,21 +181,14 @@ class _MeraFuelDashboardAppState extends State<MeraFuelDashboardApp> {
         '/container-fuels/dashboard': (context) =>
             const CustomerDashboardPage(),
 
-         '/container-fuels/apply': (context) => const OnceOffRequestPage(),
+        '/container-fuels/apply': (context) => const OnceOffRequestPage(),
       },
 
       home: _checkingSession
-          ? const Scaffold(
-              body: Center(
-                child: CircularProgressIndicator(),
-              ),
-            )
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _profile == null
-              ? LoginPage(onLogin: _handleLogin)
-              : DashboardShell(
-                  staffProfile: _profile!,
-                  onLogout: _logout,
-                ),
+          ? LoginPage(onLogin: _handleLogin)
+          : DashboardShell(staffProfile: _profile!, onLogout: _logout),
     );
   }
 }
@@ -241,9 +224,7 @@ class _DashboardShellState extends State<DashboardShell> {
     try {
       final result = await Supabase.instance.client.rpc(
         'has_fuel_request_permission',
-        params: {
-          'p_permission': 'FUEL_REQUEST_APPROVER',
-        },
+        params: {'p_permission': 'FUEL_REQUEST_APPROVER'},
       );
 
       allowed = result == true;
@@ -267,6 +248,17 @@ class _DashboardShellState extends State<DashboardShell> {
 
   String get _role =>
       widget.staffProfile['role']?.toString().trim().toUpperCase() ?? '';
+  bool _canAccessPage(int index) {
+    if (_role == 'OMC' && (index == 2 || index == 3 || index == 4)) {
+      return false;
+    }
+
+    if (index == 4) {
+      return _canAccessFuelApprovals;
+    }
+
+    return true;
+  }
 
   static const _navigationItems = <_NavigationItem>[
     _NavigationItem(
@@ -401,14 +393,13 @@ class _DashboardShellState extends State<DashboardShell> {
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               itemCount: _navigationItems.length,
-itemBuilder: (context, index) {
-  // Hide Fuel Request Approvals unless explicitly authorized.
-  if (index == 4 && !_canAccessFuelApprovals) {
-    return const SizedBox.shrink();
-  }
+              itemBuilder: (context, index) {
+                if (!_canAccessPage(index)) {
+                  return const SizedBox.shrink();
+                }
 
-  final item = _navigationItems[index];
-  final selected = index == _selectedIndex;
+                final item = _navigationItems[index];
+                final selected = index == _selectedIndex;
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 4),
@@ -556,14 +547,13 @@ itemBuilder: (context, index) {
               child: ListView.builder(
                 padding: const EdgeInsets.all(10),
                 itemCount: _navigationItems.length,
-itemBuilder: (context, index) {
-  // Hide Fuel Request Approvals unless explicitly authorized.
-  if (index == 4 && !_canAccessFuelApprovals) {
-    return const SizedBox.shrink();
-  }
+                itemBuilder: (context, index) {
+                  if (!_canAccessPage(index)) {
+                    return const SizedBox.shrink();
+                  }
 
-  final item = _navigationItems[index];
-  final selected = index == _selectedIndex;
+                  final item = _navigationItems[index];
+                  final selected = index == _selectedIndex;
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 4),
@@ -643,26 +633,25 @@ itemBuilder: (context, index) {
     );
   }
 
-Widget _buildPage() {
-  // Prevent unauthorized access to Fuel Request Approvals.
-  if (_selectedIndex == 4 && !_canAccessFuelApprovals) {
-    return const OverviewPage();
+  Widget _buildPage() {
+    if (!_canAccessPage(_selectedIndex)) {
+      return const OverviewPage();
+    }
+
+    const pages = [
+      OverviewPage(),
+      ExpectedDeliveriesPage(),
+      FuelRequestsAdminPage(),
+      ContainerFuelMonitoringPage(),
+      FuelRequestsReviewPage(),
+      StationsPage(),
+      FuelingActivityPage(),
+      AnalyticsPage(),
+      ReportsPage(),
+    ];
+
+    return pages[_selectedIndex];
   }
-
-  const pages = [
-    OverviewPage(),
-    ExpectedDeliveriesPage(),
-    FuelRequestsAdminPage(),
-    ContainerFuelMonitoringPage(),
-    FuelRequestsReviewPage(),
-    StationsPage(),
-    FuelingActivityPage(),
-    AnalyticsPage(),
-    ReportsPage(),
-  ];
-
-  return pages[_selectedIndex];
-}
 }
 
 class PlaceholderPage extends StatelessWidget {
@@ -702,5 +691,3 @@ class _NavigationItem {
   final IconData icon;
   final IconData selectedIcon;
 }
-
-

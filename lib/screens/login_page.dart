@@ -78,24 +78,29 @@ class _LoginPageState extends State<LoginPage> {
       }
 
       final active = profile['active'] == true;
-      final role = profile['role']?.toString().trim().toUpperCase() ?? '';
-      final dashboardAccess = profile['dashboard_access'] == true;
 
       if (!active) {
         await _supabase.auth.signOut();
         throw Exception('This account is inactive.');
       }
 
-      final allowed =
-          role == 'ADMIN' ||
-          ((role == 'MERA' || role == 'OTHER' || role == 'OMC') &&
-              dashboardAccess);
+      bool allowed = false;
+
+      try {
+        final result = await _supabase.rpc('can_access_dashboard');
+
+        allowed = result == true;
+      } catch (_) {
+        await _supabase.auth.signOut();
+
+        throw Exception('Unable to verify dashboard access. Please try again.');
+      }
 
       if (!allowed) {
         await _supabase.auth.signOut();
 
         throw Exception(
-          'This account is not authorized to access the dashboard.',
+          'Dashboard access is disabled or your organization is inactive.',
         );
       }
 
@@ -161,10 +166,7 @@ class _LoginPageState extends State<LoginPage> {
             top: 0,
             left: 0,
             right: 0,
-            child: Container(
-              height: 5,
-              color: MeraColors.gold,
-            ),
+            child: Container(height: 5, color: MeraColors.gold),
           ),
 
           SafeArea(
@@ -194,9 +196,7 @@ class _LoginPageState extends State<LoginPage> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: MeraColors.border,
-                          ),
+                          border: Border.all(color: MeraColors.border),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.10),
@@ -206,12 +206,7 @@ class _LoginPageState extends State<LoginPage> {
                           ],
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            38,
-                            30,
-                            38,
-                            32,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(38, 30, 38, 32),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -277,14 +272,10 @@ class _LoginPageState extends State<LoginPage> {
                               TextField(
                                 controller: _emailController,
                                 keyboardType: TextInputType.emailAddress,
-                                autofillHints: const [
-                                  AutofillHints.email,
-                                ],
+                                autofillHints: const [AutofillHints.email],
                                 decoration: InputDecoration(
                                   labelText: 'Email Address',
-                                  prefixIcon: const Icon(
-                                    Icons.email_outlined,
-                                  ),
+                                  prefixIcon: const Icon(Icons.email_outlined),
                                   filled: true,
                                   fillColor: Colors.white,
                                   border: OutlineInputBorder(
@@ -303,14 +294,10 @@ class _LoginPageState extends State<LoginPage> {
                               TextField(
                                 controller: _passwordController,
                                 obscureText: _obscurePassword,
-                                autofillHints: const [
-                                  AutofillHints.password,
-                                ],
+                                autofillHints: const [AutofillHints.password],
                                 decoration: InputDecoration(
                                   labelText: 'Password',
-                                  prefixIcon: const Icon(
-                                    Icons.lock_outline,
-                                  ),
+                                  prefixIcon: const Icon(Icons.lock_outline),
                                   filled: true,
                                   fillColor: Colors.white,
                                   border: OutlineInputBorder(
@@ -322,8 +309,7 @@ class _LoginPageState extends State<LoginPage> {
                                         : 'Hide password',
                                     onPressed: () {
                                       setState(() {
-                                        _obscurePassword =
-                                            !_obscurePassword;
+                                        _obscurePassword = !_obscurePassword;
                                       });
                                     },
                                     icon: Icon(
@@ -345,14 +331,10 @@ class _LoginPageState extends State<LoginPage> {
                                 Container(
                                   padding: const EdgeInsets.all(13),
                                   decoration: BoxDecoration(
-                                    color: Colors.red.withValues(
-                                      alpha: 0.06,
-                                    ),
+                                    color: Colors.red.withValues(alpha: 0.06),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: Colors.red.withValues(
-                                        alpha: 0.20,
-                                      ),
+                                      color: Colors.red.withValues(alpha: 0.20),
                                     ),
                                   ),
                                   child: Row(
@@ -403,9 +385,7 @@ class _LoginPageState extends State<LoginPage> {
                                         )
                                       : const Icon(Icons.login_rounded),
                                   label: Text(
-                                    _loading
-                                        ? 'SIGNING IN...'
-                                        : 'SIGN IN',
+                                    _loading ? 'SIGNING IN...' : 'SIGN IN',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 0.5,

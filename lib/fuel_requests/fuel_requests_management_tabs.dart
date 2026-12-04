@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'fuel_omc_users_dialog.dart';
+
 String _show(dynamic v) =>
     v == null || v.toString().trim().isEmpty ? '—' : v.toString();
 
@@ -24,7 +26,10 @@ Future<T?> _showSettledDialog<T>({
     builder: builder,
     barrierDismissible: barrierDismissible,
   );
-  final result = await Navigator.of(context, rootNavigator: true).push<T>(route);
+  final result = await Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push<T>(route);
   await route.completed;
   return result;
 }
@@ -53,7 +58,7 @@ class FuelOmcsAdminTabState extends State<FuelOmcsAdminTab> {
       _error = null;
     });
     try {
-      final rows = await _db.rpc('list_fuel_request_omcs_admin');
+      final rows = await _db.rpc('list_fuel_request_omcs_admin_v2');
       final omcs = List<Map<String, dynamic>>.from(rows);
       final contacts = <String, List<Map<String, dynamic>>>{};
       // Fetch through the admin-only RPC; never query private contacts directly.
@@ -85,62 +90,144 @@ class FuelOmcsAdminTabState extends State<FuelOmcsAdminTab> {
 
   Future<void> _editOmc([Map<String, dynamic>? omc]) async {
     final name = TextEditingController(text: omc?['name']?.toString() ?? '');
+
+    final physicalAddress = TextEditingController(
+      text: omc?['physical_address']?.toString() ?? '',
+    );
+
+    final postalAddress = TextEditingController(
+      text: omc?['postal_address']?.toString() ?? '',
+    );
+
     bool active = omc?['active'] != false;
+    bool saving = false;
+
     final saved = await _showSettledDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: Text(omc == null ? 'Add OMC' : 'Edit OMC'),
           content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'OMC name'),
-                ),
-                SwitchListTile(
-                  title: const Text('Active'),
-                  value: active,
-                  onChanged: (v) => update(() => active = v),
-                ),
-              ],
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: name,
+                    enabled: !saving,
+                    decoration: const InputDecoration(
+                      labelText: 'OMC name *',
+                      prefixIcon: Icon(Icons.business_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: physicalAddress,
+                    enabled: !saving,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Physical address',
+                      prefixIcon: Icon(Icons.location_on_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: postalAddress,
+                    enabled: !saving,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Postal address',
+                      prefixIcon: Icon(Icons.mail_outline),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Organization active'),
+                    subtitle: const Text(
+                      'Controls access for users belonging to this OMC.',
+                    ),
+                    value: active,
+                    onChanged: saving ? null : (v) => update(() => active = v),
+                  ),
+                  if (!active)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Deactivating this OMC restricts its users from '
+                        'protected services without changing their '
+                        'individual account status.',
+                        style: TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  if (saving) const LinearProgressIndicator(),
+                ],
+              ),
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: saving ? null : () => Navigator.pop(context, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () async {
-                if (name.text.trim().isEmpty) {
-                  _notice(context, 'OMC name is required');
-                  return;
-                }
-                try {
-                  await _db.rpc(
-                    'manage_fuel_request_omc',
-                    params: {
-                      'p_omc_id': omc?['id'],
-                      'p_name': name.text.trim(),
-                      'p_active': active,
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (name.text.trim().isEmpty) {
+                        _notice(context, 'OMC name is required');
+                        return;
+                      }
+
+                      update(() => saving = true);
+
+                      try {
+                        await _db.rpc(
+                          'manage_fuel_request_omc_v2',
+                          params: {
+                            'p_omc_id': omc?['id'],
+                            'p_name': name.text.trim(),
+                            'p_active': active,
+                            'p_physical_address':
+                                physicalAddress.text.trim().isEmpty
+                                ? null
+                                : physicalAddress.text.trim(),
+                            'p_postal_address':
+                                postalAddress.text.trim().isEmpty
+                                ? null
+                                : postalAddress.text.trim(),
+                          },
+                        );
+
+                        if (context.mounted) {
+                          Navigator.pop(context, true);
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          update(() => saving = false);
+                          _notice(context, 'Save failed: $e');
+                        }
+                      }
                     },
-                  );
-                  if (context.mounted) Navigator.pop(context, true);
-                } catch (e) {
-                  if (context.mounted) _notice(context, 'Save failed: $e');
-                }
-              },
-              child: const Text('Save'),
+              child: Text(saving ? 'Saving...' : 'Save'),
             ),
           ],
         ),
       ),
     );
+
     name.dispose();
-    if (saved == true) await refresh();
+    physicalAddress.dispose();
+    postalAddress.dispose();
+
+    if (saved == true && mounted) {
+      await refresh();
+    }
   }
 
   Future<void> _contacts(Map<String, dynamic> omc) async {
@@ -148,6 +235,16 @@ class FuelOmcsAdminTabState extends State<FuelOmcsAdminTab> {
       context: context,
       builder: (_) => _OmcContactsDialog(omc: omc),
     );
+    if (mounted) await refresh();
+  }
+
+  Future<void> _manageUsers(Map<String, dynamic> omc) async {
+    await _showSettledDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => FuelOmcUsersDialog(omc: omc),
+    );
+
     if (mounted) await refresh();
   }
 
@@ -226,9 +323,33 @@ class FuelOmcsAdminTabState extends State<FuelOmcsAdminTab> {
                                     ),
                                     label: const Text('Manage contacts'),
                                   ),
+
+                                  OutlinedButton.icon(
+                                    onPressed: () => _manageUsers(omc),
+                                    icon: const Icon(
+                                      Icons.manage_accounts_outlined,
+                                    ),
+                                    label: const Text('Manage users'),
+                                  ),
                                 ],
                               ),
-                              const SizedBox(height: 6),
+
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 24,
+                                runSpacing: 6,
+                                children: [
+                                  Text(
+                                    'Physical address: ${_show(omc['physical_address'])}',
+                                  ),
+                                  Text(
+                                    'Postal address: ${_show(omc['postal_address'])}',
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              const Divider(),
+                              const SizedBox(height: 4),
                               if (contacts.isEmpty)
                                 const Text(
                                   'Contact person: Not configured  •  Email: —  •  Phone: —',
