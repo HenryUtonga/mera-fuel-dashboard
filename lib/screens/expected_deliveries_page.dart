@@ -2,7 +2,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'add_expected_delivery_dialog.dart';
 import '../services/dashboard_service.dart';
 
 class ExpectedDeliveriesPage extends StatefulWidget {
@@ -14,7 +15,9 @@ class ExpectedDeliveriesPage extends StatefulWidget {
 
 class _ExpectedDeliveriesPageState extends State<ExpectedDeliveriesPage> {
   final DashboardService _dashboardService = DashboardService();
+  final _db = Supabase.instance.client;
 
+  bool _canSubmitDelivery = false;
   late Future<List<Map<String, dynamic>>> _deliveriesFuture;
 
   DateTime _selectedDate = DateTime.now();
@@ -29,6 +32,63 @@ class _ExpectedDeliveriesPageState extends State<ExpectedDeliveriesPage> {
   void initState() {
     super.initState();
     _loadDeliveries();
+    _checkSubmissionPermission();
+  }
+
+  Future<void> _checkSubmissionPermission() async {
+    try {
+      final user = _db.auth.currentUser;
+
+      if (user == null) return;
+
+      final profile = await _db
+          .from('staff_profiles')
+          .select('role, active, omc_id')
+          .eq('id', user.id)
+          .single();
+
+      final allowed = await _db.rpc('can_access_dashboard');
+
+      if (!mounted) return;
+
+      setState(() {
+        _canSubmitDelivery =
+            profile['role'] == 'OMC' &&
+            profile['active'] == true &&
+            profile['omc_id'] != null &&
+            allowed == true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _canSubmitDelivery = false;
+      });
+    }
+  }
+
+  Future<void> _addExpectedDelivery() async {
+    if (!_canSubmitDelivery) return;
+
+    final selectedDate = await showDialog<DateTime>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AddExpectedDeliveryDialog(),
+    );
+
+    if (!mounted || selectedDate == null) return;
+
+    setState(() {
+      _selectedDate = selectedDate;
+      _resetFilters();
+      _loadDeliveries();
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Expected delivery submitted successfully.'),
+      ),
+    );
   }
 
   void _loadDeliveries() {
@@ -155,6 +215,19 @@ class _ExpectedDeliveriesPageState extends State<ExpectedDeliveriesPage> {
                       onToday: _goToToday,
                       onRefresh: _refresh,
                     ),
+
+                    if (_canSubmitDelivery) ...[
+                      const SizedBox(height: 16),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.icon(
+                          onPressed: _addExpectedDelivery,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add Expected Delivery'),
+                        ),
+                      ),
+                    ],
+
                     const SizedBox(height: 22),
                     _SummaryCards(rows: filteredRows),
                     const SizedBox(height: 20),
