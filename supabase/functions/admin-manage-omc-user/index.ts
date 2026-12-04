@@ -1,4 +1,4 @@
-
+﻿
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -27,7 +27,7 @@ function validUuid(value: string): boolean {
 }
 
 function validPassword(value: string): boolean {
-  return value.length >= 12 && value.length <= 128;
+  return value.length >= 8 && value.length <= 128;
 }
 
 function clean(value: unknown): string {
@@ -293,7 +293,7 @@ Deno.serve(async (req: Request) => {
       ) {
         return jsonResponse({
           success: false,
-          message: "Password must contain 12 to 128 characters.",
+          message: "Password must contain 8 to 128 characters.",
         }, 400);
       }
 
@@ -353,13 +353,46 @@ Deno.serve(async (req: Request) => {
               },
             });
 
-      if (authResult.error || !authResult.data.user) {
-        return jsonResponse({
-          success: false,
-          message:
-            "Could not create the login account. Check the email and registration settings.",
-        }, 400);
-      }
+if (authResult.error || !authResult.data.user) {
+  const errorCode = authResult.error?.code ?? "";
+  const errorMessage =
+    (authResult.error?.message ?? "").toLowerCase();
+
+  let message =
+    "Could not create the login account. Check the email and registration settings.";
+
+  if (
+    errorCode === "email_exists" ||
+    errorCode === "user_already_exists" ||
+    errorMessage.includes("already been registered") ||
+    errorMessage.includes("already registered") ||
+    errorMessage.includes("already exists")
+  ) {
+    message =
+      "This email address is already registered. Please use a different email address.";
+  } else if (
+    errorCode === "weak_password" ||
+    errorMessage.includes("password")
+  ) {
+    message =
+      "The password does not meet the authentication security requirements.";
+  } else if (
+    errorCode === "over_email_send_rate_limit"
+  ) {
+    message =
+      "Email invitation limit reached. Please try again later.";
+  }
+
+  console.error("OMC account creation failed", {
+    code: errorCode,
+    status: authResult.error?.status,
+  });
+
+  return jsonResponse({
+    success: false,
+    message,
+  }, 400);
+}
 
       const newUserId = authResult.data.user.id;
 
@@ -507,7 +540,7 @@ Deno.serve(async (req: Request) => {
       if (!validPassword(password)) {
         return jsonResponse({
           success: false,
-          message: "Password must contain 12 to 128 characters.",
+          message: "Password must contain 8 to 128 characters.",
         }, 400);
       }
 
@@ -793,3 +826,4 @@ Deno.serve(async (req: Request) => {
     }, 500);
   }
 });
+

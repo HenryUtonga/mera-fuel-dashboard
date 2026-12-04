@@ -95,21 +95,38 @@ class _FuelOmcUsersDialogState extends State<FuelOmcUsersDialog> {
   }
 
   Future<void> _invoke(String action, Map<String, dynamic> payload) async {
-    final response = await _db.functions.invoke(
-      'admin-manage-omc-user',
-      body: {...payload, 'action': action, 'omc_id': _omcId},
-    );
+    try {
+      final response = await _db.functions.invoke(
+        'admin-manage-omc-user',
+        body: {...payload, 'action': action, 'omc_id': _omcId},
+      );
 
-    final data = response.data;
+      final data = response.data;
 
-    if (response.status < 200 ||
-        response.status >= 300 ||
-        data is! Map ||
-        data['success'] != true) {
+      if (response.status < 200 ||
+          response.status >= 300 ||
+          data is! Map ||
+          data['success'] != true) {
+        throw Exception(
+          data is Map
+              ? data['message'] ?? data['error'] ?? 'Operation failed.'
+              : 'Operation failed.',
+        );
+      }
+    } on FunctionException catch (e) {
+      final details = e.details;
+
+      if (details is Map) {
+        final message = details['message'] ?? details['error'];
+
+        if (message != null && message.toString().trim().isNotEmpty) {
+          throw Exception(message.toString());
+        }
+      }
+
       throw Exception(
-        data is Map
-            ? data['message'] ?? data['error'] ?? 'Operation failed.'
-            : 'Operation failed.',
+        'Account operation failed (HTTP ${e.status}). '
+        'Please try again or contact the administrator.',
       );
     }
   }
@@ -268,7 +285,7 @@ class _FuelOmcUsersDialogState extends State<FuelOmcUsersDialog> {
                             enableSuggestions: false,
                             decoration: InputDecoration(
                               labelText: 'Initial password *',
-                              helperText: 'Minimum 12 characters',
+                              helperText: 'Minimum 8 characters',
                               border: const OutlineInputBorder(),
                               suffixIcon: IconButton(
                                 onPressed: saving
@@ -380,12 +397,12 @@ class _FuelOmcUsersDialogState extends State<FuelOmcUsersDialog> {
                           }
 
                           if (creating && registrationMethod == 'PASSWORD') {
-                            if (password.text.length < 12 ||
+                            if (password.text.length < 8 ||
                                 password.text.length > 128) {
                               update(() {
                                 error =
                                     'Password must contain '
-                                    '12 to 128 characters.';
+                                    '8 to 128 characters.';
                               });
                               return;
                             }
@@ -516,7 +533,7 @@ class _FuelOmcUsersDialogState extends State<FuelOmcUsersDialog> {
                         enableSuggestions: false,
                         decoration: InputDecoration(
                           labelText: 'New password *',
-                          helperText: 'Minimum 12 characters',
+                          helperText: 'Minimum 8 characters',
                           border: const OutlineInputBorder(),
                           suffixIcon: IconButton(
                             onPressed: saving
@@ -569,12 +586,12 @@ class _FuelOmcUsersDialogState extends State<FuelOmcUsersDialog> {
                   onPressed: saving
                       ? null
                       : () async {
-                          if (password.text.length < 12 ||
+                          if (password.text.length < 8 ||
                               password.text.length > 128) {
                             update(() {
                               error =
                                   'Password must contain '
-                                  '12 to 128 characters.';
+                                  '8 to 128 characters.';
                             });
                             return;
                           }
