@@ -16,9 +16,15 @@ import 'fuel_requests/customer/once_off_request_page.dart';
 import 'fuel_requests/fuel_requests_review_page.dart';
 import 'fuel_requests/customer/customer_dashboard_page.dart';
 import 'fuel_requests/station_confirmation_page.dart';
+import 'screens/set_password_page.dart';
+import 'package:web/web.dart' as web;
+
+late final Uri _startupUri;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  _startupUri = Uri.base;
 
   await Supabase.initialize(
     url: 'https://sccwkrquytcawzaqduil.supabase.co',
@@ -38,13 +44,104 @@ class MeraFuelDashboardApp extends StatefulWidget {
 class _MeraFuelDashboardAppState extends State<MeraFuelDashboardApp> {
   Map<String, dynamic>? _profile;
   bool _checkingSession = true;
+  bool _passwordSetup = false;
+  bool _passwordSetupAuthorized = false;
+  bool _passwordSetupIsCustomer = false;
+  String? _passwordSetupUserId;
+  String? _passwordSetupError;
 
   SupabaseClient get _supabase => Supabase.instance.client;
 
   @override
   void initState() {
     super.initState();
-    _restoreSession();
+
+    _passwordSetup = _startupUri.queryParameters['auth'] == 'setup';
+
+    if (_passwordSetup) {
+      _validatePasswordSetup();
+    } else {
+      _restoreSession();
+    }
+  }
+
+  Future<void> _validatePasswordSetup() async {
+    try {
+      final session = _supabase.auth.currentSession;
+
+      if (session == null) {
+        throw Exception('Invalid or expired invitation.');
+      }
+
+      final fragment = _startupUri.fragment;
+
+      final callbackParams = Uri.splitQueryString(fragment);
+
+      final callbackToken = callbackParams['access_token'];
+      final callbackType = callbackParams['type'];
+
+      if (callbackType != 'invite' && callbackType != 'recovery') {
+        throw Exception('Invalid password setup link.');
+      }
+
+      if (callbackToken == null || callbackToken != session.accessToken) {
+        throw Exception('Invalid invitation session.');
+      }
+
+      final verifiedUser = await _supabase.auth.getUser();
+
+      if (verifiedUser.user?.id != session.user.id) {
+        throw Exception('Unable to verify account.');
+      }
+
+      final staffRole = await _supabase.rpc('current_staff_role');
+
+      final applicantId = await _supabase.rpc('get_my_fuel_applicant_id');
+
+      final isOmc = staffRole == 'OMC';
+      final isCustomer = applicantId != null;
+
+      if (isOmc == isCustomer) {
+        throw Exception('Account is inactive, unsupported or ambiguous.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _passwordSetupAuthorized = true;
+        _passwordSetupIsCustomer = isCustomer;
+        _passwordSetupUserId = session.user.id;
+        _passwordSetupError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _passwordSetupAuthorized = false;
+        _passwordSetupError =
+            'Your invitation is invalid, expired, '
+            'or your account is not active. '
+            'Please contact your administrator.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _checkingSession = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _completePasswordSetup() async {
+    final isCustomer = _passwordSetupIsCustomer;
+
+    await _supabase.auth.signOut();
+
+    final destination = Uri.base.resolve(
+      isCustomer ? './#/container-fuels/login' : './',
+    );
+
+    web.window.location.replace(destination.toString());
   }
 
   Future<void> _restoreSession() async {
@@ -118,6 +215,56 @@ class _MeraFuelDashboardAppState extends State<MeraFuelDashboardApp> {
 
   @override
   Widget build(BuildContext context) {
+    if (_passwordSetup) {
+      return MaterialApp(
+        title: 'MERA Fuel Control - Password Setup',
+        debugShowCheckedModeBanner: false,
+        theme: MeraTheme.light,
+        home: _checkingSession
+            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+            : _passwordSetupAuthorized
+            ? SetPasswordPage(
+                isCustomer: _passwordSetupIsCustomer,
+                expectedUserId: _passwordSetupUserId!,
+                onCompleted: _completePasswordSetup,
+              )
+            : Scaffold(
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.error_outline,
+                            size: 64,
+                            color: Colors.red,
+                          ),
+                          const SizedBox(height: 20),
+                          const Text(
+                            'Password Setup Unavailable',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _passwordSetupError ?? 'Invalid invitation link.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+      );
+    }
+
     return MaterialApp(
       title: 'MERA Fuel Control Dashboard',
       debugShowCheckedModeBanner: false,

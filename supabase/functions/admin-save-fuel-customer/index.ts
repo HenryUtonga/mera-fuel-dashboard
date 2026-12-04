@@ -1,11 +1,9 @@
-
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-const SUPABASE_SERVICE_ROLE_KEY =
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -91,8 +89,9 @@ serve(async (req) => {
 
   try {
     // Verify the token with Supabase Auth.
-    const { data: authData, error: authError } =
-      await userClient.auth.getUser(token);
+    const { data: authData, error: authError } = await userClient.auth.getUser(
+      token,
+    );
 
     if (authError || !authData.user) {
       return respond(401, {
@@ -103,10 +102,12 @@ serve(async (req) => {
     const adminUserId = authData.user.id;
 
     // Check the permission using the verified user's JWT.
-    const { data: permitted, error: permissionError } =
-      await userClient.rpc("has_fuel_request_permission", {
+    const { data: permitted, error: permissionError } = await userClient.rpc(
+      "has_fuel_request_permission",
+      {
         p_permission: "APPLICANT_ADMIN",
-      });
+      },
+    );
 
     if (permissionError || permitted !== true) {
       return respond(403, {
@@ -142,15 +143,14 @@ serve(async (req) => {
     const allowances = payload.allowances;
     const existingId = requiredText(payload.id);
 
-        // Authentication method for newly registered customers.
+    // Authentication method for newly registered customers.
     // Existing customers retain their current authentication identity.
-    const registrationMethod =
-      requiredText(payload.registration_method) || "INVITATION";
+    const registrationMethod = requiredText(payload.registration_method) ||
+      "INVITATION";
 
-    const initialPassword =
-      typeof payload.initial_password === "string"
-        ? payload.initial_password
-        : "";
+    const initialPassword = typeof payload.initial_password === "string"
+      ? payload.initial_password
+      : "";
 
     if (!existingId) {
       if (!["INVITATION", "PASSWORD"].includes(registrationMethod)) {
@@ -175,7 +175,8 @@ serve(async (req) => {
       }
     } else if (initialPassword.length > 0) {
       return respond(400, {
-        error: "Use the separate password reset operation for existing customers.",
+        error:
+          "Use the separate password reset operation for existing customers.",
       });
     }
 
@@ -254,8 +255,8 @@ serve(async (req) => {
         quantity > 999999999999.99 ||
         !Number.isInteger(Math.round(quantity * 100)) ||
         Math.abs(
-          quantity * 100 - Math.round(quantity * 100)
-        ) > 0.00001
+            quantity * 100 - Math.round(quantity * 100),
+          ) > 0.00001
       ) {
         return respond(400, {
           error: `Invalid allowance quantity for ${product}.`,
@@ -282,12 +283,11 @@ serve(async (req) => {
       customerPayload.id = existingId;
     } else {
       // Prevent accidental duplicate customer registration.
-      const { data: existingCustomer, error: lookupError } =
-        await adminClient
-          .from("fuel_applicants")
-          .select("id")
-          .eq("email", email)
-          .limit(1);
+      const { data: existingCustomer, error: lookupError } = await adminClient
+        .from("fuel_applicants")
+        .select("id")
+        .eq("email", email)
+        .limit(1);
 
       if (lookupError) throw lookupError;
 
@@ -299,8 +299,8 @@ serve(async (req) => {
 
       if (registrationMethod === "PASSWORD") {
         // Create a customer Auth account with an administrator-set password.
-        const { data: created, error: createError } =
-          await adminClient.auth.admin.createUser({
+        const { data: created, error: createError } = await adminClient.auth
+          .admin.createUser({
             email,
             password: initialPassword,
             email_confirm: true,
@@ -316,8 +316,11 @@ serve(async (req) => {
         createdAuthUserId = created.user.id;
       } else {
         // Preserve the existing email invitation registration process.
-        const { data: invitation, error: inviteError } =
-          await adminClient.auth.admin.inviteUserByEmail(email);
+        const { data: invitation, error: inviteError } = await adminClient.auth
+          .admin.inviteUserByEmail(email, {
+            redirectTo:
+              "https://henryutonga.github.io/mera-fuel-dashboard/?auth=setup",
+          });
 
         if (inviteError || !invitation.user) {
           return respond(400, {
@@ -333,20 +336,21 @@ serve(async (req) => {
     }
 
     // One PostgreSQL transaction saves customer and allowances.
-    const { data: customerId, error: saveError } =
-      await adminClient.rpc("admin_save_fuel_customer", {
+    const { data: customerId, error: saveError } = await adminClient.rpc(
+      "admin_save_fuel_customer",
+      {
         p_customer: customerPayload,
         p_admin_user_id: adminUserId,
-      });
+      },
+    );
 
     if (saveError) {
       // Best-effort cleanup of a newly invited Auth account.
       // Never delete an existing customer's Auth account.
       if (createdAuthUserId) {
-        const { error: cleanupError } =
-          await adminClient.auth.admin.deleteUser(
-            createdAuthUserId,
-          );
+        const { error: cleanupError } = await adminClient.auth.admin.deleteUser(
+          createdAuthUserId,
+        );
 
         if (cleanupError) {
           console.error(
@@ -373,8 +377,8 @@ serve(async (req) => {
       message: existingId
         ? "Customer updated successfully."
         : registrationMethod === "PASSWORD"
-          ? "Customer created successfully with login credentials."
-          : "Customer created and invitation initiated.",
+        ? "Customer created successfully with login credentials."
+        : "Customer created and invitation initiated.",
     });
   } catch (error) {
     console.error("Customer administration error:", error);

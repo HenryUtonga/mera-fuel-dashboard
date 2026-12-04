@@ -1,4 +1,3 @@
-﻿
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -51,8 +50,7 @@ Deno.serve(async (req: Request) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-    const serviceRoleKey =
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
     if (!supabaseUrl || !anonKey || !serviceRoleKey) {
       return jsonResponse({
@@ -160,8 +158,10 @@ Deno.serve(async (req: Request) => {
     try {
       body = await req.json();
 
-      if (!body || typeof body !== "object" ||
-          Array.isArray(body)) {
+      if (
+        !body || typeof body !== "object" ||
+        Array.isArray(body)
+      ) {
         throw new Error("Invalid request");
       }
     } catch {
@@ -245,13 +245,11 @@ Deno.serve(async (req: Request) => {
       const staffNumber = clean(body.staff_number) || null;
       const email = clean(body.email).toLowerCase();
 
-      const registrationMethod =
-        clean(body.registration_method).toUpperCase();
+      const registrationMethod = clean(body.registration_method).toUpperCase();
 
-      const password =
-        typeof body.initial_password === "string"
-          ? body.initial_password
-          : "";
+      const password = typeof body.initial_password === "string"
+        ? body.initial_password
+        : "";
 
       const active = body.active ?? true;
       const dashboardAccess = body.dashboard_access ?? false;
@@ -334,65 +332,61 @@ Deno.serve(async (req: Request) => {
 
       // Create the Supabase Auth account.
 
-      const authResult =
-        registrationMethod === "INVITATION"
-          ? await adminClient.auth.admin.inviteUserByEmail(
-              email,
-              {
-                data: {
-                  full_name: fullName,
-                },
-              },
-            )
-          : await adminClient.auth.admin.createUser({
-              email,
-              password,
-              email_confirm: true,
-              user_metadata: {
-                full_name: fullName,
-              },
-            });
+      const authResult = registrationMethod === "INVITATION"
+        ? await adminClient.auth.admin.inviteUserByEmail(email, {
+          redirectTo:
+            "https://henryutonga.github.io/mera-fuel-dashboard/?auth=setup",
+          data: {
+            full_name: fullName,
+          },
+        })
+        : await adminClient.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: {
+            full_name: fullName,
+          },
+        });
 
-if (authResult.error || !authResult.data.user) {
-  const errorCode = authResult.error?.code ?? "";
-  const errorMessage =
-    (authResult.error?.message ?? "").toLowerCase();
+      if (authResult.error || !authResult.data.user) {
+        const errorCode = authResult.error?.code ?? "";
+        const errorMessage = (authResult.error?.message ?? "").toLowerCase();
 
-  let message =
-    "Could not create the login account. Check the email and registration settings.";
+        let message =
+          "Could not create the login account. Check the email and registration settings.";
 
-  if (
-    errorCode === "email_exists" ||
-    errorCode === "user_already_exists" ||
-    errorMessage.includes("already been registered") ||
-    errorMessage.includes("already registered") ||
-    errorMessage.includes("already exists")
-  ) {
-    message =
-      "This email address is already registered. Please use a different email address.";
-  } else if (
-    errorCode === "weak_password" ||
-    errorMessage.includes("password")
-  ) {
-    message =
-      "The password does not meet the authentication security requirements.";
-  } else if (
-    errorCode === "over_email_send_rate_limit"
-  ) {
-    message =
-      "Email invitation limit reached. Please try again later.";
-  }
+        if (
+          errorCode === "email_exists" ||
+          errorCode === "user_already_exists" ||
+          errorMessage.includes("already been registered") ||
+          errorMessage.includes("already registered") ||
+          errorMessage.includes("already exists")
+        ) {
+          message =
+            "This email address is already registered. Please use a different email address.";
+        } else if (
+          errorCode === "weak_password" ||
+          errorMessage.includes("password")
+        ) {
+          message =
+            "The password does not meet the authentication security requirements.";
+        } else if (
+          errorCode === "over_email_send_rate_limit"
+        ) {
+          message = "Email invitation limit reached. Please try again later.";
+        }
 
-  console.error("OMC account creation failed", {
-    code: errorCode,
-    status: authResult.error?.status,
-  });
+        console.error("OMC account creation failed", {
+          code: errorCode,
+          status: authResult.error?.status,
+        });
 
-  return jsonResponse({
-    success: false,
-    message,
-  }, 400);
-}
+        return jsonResponse({
+          success: false,
+          message,
+        }, 400);
+      }
 
       const newUserId = authResult.data.user.id;
 
@@ -524,7 +518,8 @@ if (authResult.error || !authResult.data.user) {
       if (customerAccounts && customerAccounts.length > 0) {
         return jsonResponse({
           success: false,
-          message: "This login is linked to a fuel customer and requires separate administration.",
+          message:
+            "This login is linked to a fuel customer and requires separate administration.",
         }, 409);
       }
     }
@@ -532,10 +527,9 @@ if (authResult.error || !authResult.data.user) {
     // 7. Reset the user's password.
 
     if (action === "RESET_PASSWORD") {
-      const password =
-        typeof body.new_password === "string"
-          ? body.new_password
-          : "";
+      const password = typeof body.new_password === "string"
+        ? body.new_password
+        : "";
 
       if (!validPassword(password)) {
         return jsonResponse({
@@ -617,9 +611,7 @@ if (authResult.error || !authResult.data.user) {
       return jsonResponse({
         success: true,
         status: "ACCOUNT_STATUS_UPDATED",
-        message: body.active
-          ? "Account activated."
-          : "Account deactivated.",
+        message: body.active ? "Account activated." : "Account deactivated.",
       });
     }
 
@@ -816,7 +808,6 @@ if (authResult.error || !authResult.data.user) {
       success: false,
       message: "Unsupported action.",
     }, 400);
-
   } catch {
     console.error("Unexpected OMC account management error.");
 
@@ -826,4 +817,3 @@ if (authResult.error || !authResult.data.user) {
     }, 500);
   }
 });
-
